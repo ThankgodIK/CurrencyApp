@@ -1,4 +1,3 @@
-// index.js
 import express from "express";
 import dotenv from "dotenv";
 import fetch from "node-fetch";
@@ -29,8 +28,6 @@ await mongoose.connect(MONGODB_URI, {});
 
 const app = express();
 app.use(express.json());
-
-/* ---------- Utilities ---------- */
 
 function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -80,7 +77,6 @@ async function generateSummaryImage(countriesPlain, lastRefreshedAt) {
     140
   );
 
-  // Top 5 by estimated_gdp
   const top5 = countriesPlain
     .filter(
       (c) =>
@@ -106,18 +102,8 @@ async function generateSummaryImage(countriesPlain, lastRefreshedAt) {
   await fs.writeFile(IMAGE_CACHE_PATH, buffer);
 }
 
-/* ---------- API Endpoints ---------- */
-
-/**
- * POST /countries/refresh
- * - fetch external APIs
- * - stage into temporary collection (countries_staging)
- * - on success, replace main countries collection
- * - write meta last_refreshed_at and generate image
- */
 app.post("/countries/refresh", async (req, res) => {
   try {
-    // fetch both external sources first. If either fails -> 503, no DB writes.
     const [countries, ratesJson] = await Promise.all([
       fetchJsonOrThrow(EXTERNAL_COUNTRIES_API, "countries_api"),
       fetchJsonOrThrow(EXTERNAL_RATES_API, "rates_api"),
@@ -174,30 +160,24 @@ app.post("/countries/refresh", async (req, res) => {
       });
     }
 
-    // Write staging collection: delete existing staging, insert new docs
     const stagingName = "countries_staging";
     const Staging = mongoose.connection.collection(stagingName);
     await Staging.deleteMany({});
     if (stagingDocs.length > 0) await Staging.insertMany(stagingDocs);
 
-    // Replace main collection atomically-ish: delete all countries then bulk copy from staging
     const mainColl = mongoose.connection.collection("countries");
-    // Keep a backup: copy main to countries_backup (optional)
-    // Perform replacement
+
     await mainColl.deleteMany({});
     if (stagingDocs.length > 0) {
-      // Insert stagingDocs into main collection
       await mainColl.insertMany(stagingDocs);
     }
 
-    // Update meta last_refreshed_at
     await Meta.updateOne(
       { key: "last_refreshed_at" },
       { $set: { value: now.toISOString() } },
       { upsert: true }
     );
 
-    // Generate image from the main collection data (pull plain objects)
     const allCountriesCursor = await mainColl.find({});
     const allCountries = await allCountriesCursor.toArray();
     await generateSummaryImage(allCountries, now);
@@ -207,7 +187,6 @@ app.post("/countries/refresh", async (req, res) => {
       last_refreshed_at: now.toISOString(),
     });
   } catch (err) {
-    // External API errors should use message we threw in fetchJsonOrThrow
     if (err.message === "countries_api" || err.message === "rates_api") {
       const details =
         err.message === "countries_api"
@@ -222,10 +201,6 @@ app.post("/countries/refresh", async (req, res) => {
   }
 });
 
-/**
- * GET /countries
- * ?region=Africa&currency=NGN&sort=gdp_desc
- */
 app.get("/countries", async (req, res) => {
   try {
     const { region, currency, sort } = req.query;
@@ -249,10 +224,6 @@ app.get("/countries", async (req, res) => {
   }
 });
 
-/**
- * GET /countries/:name
- * Case-sensitive name match per spec; if desired, switch to case-insensitive.
- */
 app.get("/countries/:name", async (req, res) => {
   try {
     const name = req.params.name;
@@ -267,9 +238,6 @@ app.get("/countries/:name", async (req, res) => {
   }
 });
 
-/**
- * DELETE /countries/:name
- */
 app.delete("/countries/:name", async (req, res) => {
   try {
     const name = req.params.name;
@@ -285,9 +253,6 @@ app.delete("/countries/:name", async (req, res) => {
   }
 });
 
-/**
- * GET /status
- */
 app.get("/status", async (req, res) => {
   try {
     const total = await mongoose.connection
@@ -302,9 +267,6 @@ app.get("/status", async (req, res) => {
   }
 });
 
-/**
- * GET /countries/image
- */
 app.get("/countries/image", async (req, res) => {
   try {
     if (!(await fs.pathExists(IMAGE_CACHE_PATH))) {
@@ -317,7 +279,6 @@ app.get("/countries/image", async (req, res) => {
   }
 });
 
-/* ---------- Start ---------- */
 app.listen(PORT, () => {
   console.log(`Server listening on port ${PORT}`);
 });
